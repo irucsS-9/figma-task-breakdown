@@ -35,28 +35,20 @@ export interface ExtractedFrame {
 
 // ─── Task Breakdown Types ────────────────────────────────────────────────────
 
-export interface Subtask {
-  name: string;
-  description?: string;
-}
-
 export interface Task {
   name: string;
-  type?: string;
-  description?: string;
-  estimate?: string;
-  subtasks?: Subtask[];
+  description: string;
 }
 
 export interface Milestone {
   name: string;
-  description?: string;
+  description: string;
   tasks: Task[];
 }
 
 export interface TaskBreakdown {
-  feature: string;
-  summary?: string;
+  project: string;
+  summary: string;
   milestones: Milestone[];
 }
 

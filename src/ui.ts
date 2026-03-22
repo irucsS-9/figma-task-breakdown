@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { exec } from "child_process";
-import { TaskBreakdown, Milestone, Task, Subtask } from "./types";
+import { TaskBreakdown, Milestone, Task } from "./types";
 
 // ─── HTML Escaping ───────────────────────────────────────────────────────────
 
@@ -35,19 +35,7 @@ export function parseTaskBreakdown(content: string): TaskBreakdown | null {
 
 // ─── HTML Generation ─────────────────────────────────────────────────────────
 
-function renderSubtask(subtask: Subtask): string {
-  return `
-    <div class="subtask">
-      <div class="subtask-title">${escapeHtml(subtask.name)}</div>
-      ${subtask.description ? `<div class="subtask-desc">${escapeHtml(subtask.description)}</div>` : ""}
-    </div>`;
-}
-
 function renderTask(task: Task): string {
-  const subtasksHtml = task.subtasks?.map(renderSubtask).join("") ?? "";
-  const meta = [task.type, task.estimate].filter(Boolean).join(" · ");
-  const hasBody = task.description || subtasksHtml;
-
   return `
     <div class="task">
       <div class="task-header" onclick="toggle(this)">
@@ -55,12 +43,10 @@ function renderTask(task: Task): string {
           <svg class="task-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
           <div class="task-title">${escapeHtml(task.name)}</div>
         </div>
-        ${meta ? `<div class="task-meta">${escapeHtml(meta)}</div>` : ""}
       </div>
-      ${hasBody ? `<div class="task-body">
-        ${task.description ? `<div class="task-desc">${escapeHtml(task.description)}</div>` : ""}
-        ${subtasksHtml ? `<div class="subtasks">${subtasksHtml}</div>` : ""}
-      </div>` : ""}
+      <div class="task-body">
+        <div class="task-desc">${escapeHtml(task.description)}</div>
+      </div>
     </div>`;
 }
 
@@ -93,7 +79,7 @@ export function generateHtml(breakdown: TaskBreakdown): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${escapeHtml(breakdown.feature)} - Task Breakdown</title>
+  <title>${escapeHtml(breakdown.project)} - Task Breakdown</title>
   <style>
     :root {
       --bg: #0d1117;
@@ -214,12 +200,6 @@ export function generateHtml(breakdown: TaskBreakdown): string {
     }
     .task.collapsed .task-chevron { transform: rotate(-90deg); }
     .task-title { font-weight: 500; }
-    .task-meta {
-      color: var(--accent);
-      font-size: 0.75rem;
-      font-weight: 500;
-      white-space: nowrap;
-    }
     .task-body {
       padding: 0 1rem 0.875rem 2.25rem;
     }
@@ -227,28 +207,6 @@ export function generateHtml(breakdown: TaskBreakdown): string {
     .task-desc {
       color: var(--text-muted);
       font-size: 0.875rem;
-    }
-    .subtasks {
-      margin-top: 0.75rem;
-      padding-top: 0.75rem;
-      border-top: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      gap: 0.375rem;
-    }
-    .subtask {
-      background: var(--subtask-bg);
-      border-radius: 4px;
-      padding: 0.5rem 0.75rem;
-    }
-    .subtask-title {
-      font-size: 0.875rem;
-      font-weight: 500;
-    }
-    .subtask-desc {
-      color: var(--text-muted);
-      font-size: 0.8125rem;
-      margin-top: 0.125rem;
     }
     .expand-controls {
       display: flex;
@@ -269,7 +227,7 @@ export function generateHtml(breakdown: TaskBreakdown): string {
 </head>
 <body>
   <div class="header">
-    <h1 class="feature-title">${escapeHtml(breakdown.feature)}</h1>
+    <h1 class="feature-title">${escapeHtml(breakdown.project)}</h1>
     ${breakdown.summary ? `<p class="summary">${escapeHtml(breakdown.summary)}</p>` : ""}
   </div>
   <div class="expand-controls">

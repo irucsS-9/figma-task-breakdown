@@ -35,35 +35,33 @@ export function parseTaskBreakdown(content: string): TaskBreakdown | null {
 
 // ─── HTML Generation ─────────────────────────────────────────────────────────
 
-function renderTask(task: Task): string {
+function renderTask(task: Task, depth: number = 0): string {
+  const indent = depth > 0 ? 'subtask' : '';
   return `
-    <div class="task">
-      <div class="task-header" onclick="toggle(this)">
-        <div class="task-left">
-          <svg class="task-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
-          <div class="task-title">${escapeHtml(task.name)}</div>
-        </div>
+    <div class="task ${indent}" data-depth="${depth}">
+      <div class="task-row" onclick="toggleTask(this)">
+        <span class="chevron">›</span>
+        <span class="checkbox"></span>
+        <span class="task-name">${escapeHtml(task.name)}</span>
       </div>
-      <div class="task-body">
+      <div class="task-content">
         <div class="task-desc">${escapeHtml(task.description)}</div>
       </div>
     </div>`;
 }
 
-function renderMilestone(milestone: Milestone, index: number): string {
-  const tasksHtml = milestone.tasks.map(renderTask).join("");
+function renderMilestone(milestone: Milestone): string {
+  const tasksHtml = milestone.tasks.map(t => renderTask(t, 0)).join("");
 
   return `
     <div class="milestone">
-      <div class="milestone-header" onclick="toggle(this)">
-        <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
-        <span class="milestone-index">${index + 1}</span>
-        <div>
-          <div class="milestone-title">${escapeHtml(milestone.name)}</div>
-          ${milestone.description ? `<div class="milestone-desc">${escapeHtml(milestone.description)}</div>` : ""}
-        </div>
+      <div class="milestone-row" onclick="toggleMilestone(this)">
+        <span class="chevron">›</span>
+        <span class="checkbox"></span>
+        <span class="milestone-name">${escapeHtml(milestone.name)}</span>
       </div>
       <div class="milestone-content">
+        ${milestone.description ? `<div class="milestone-desc">${escapeHtml(milestone.description)}</div>` : ""}
         <div class="tasks">${tasksHtml}</div>
       </div>
     </div>`;
@@ -71,8 +69,10 @@ function renderMilestone(milestone: Milestone, index: number): string {
 
 export function generateHtml(breakdown: TaskBreakdown): string {
   const milestonesHtml = breakdown.milestones
-    .map((m, i) => renderMilestone(m, i))
+    .map(m => renderMilestone(m))
     .join("");
+
+  const totalTasks = breakdown.milestones.reduce((sum, m) => sum + m.tasks.length, 0);
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -82,170 +82,291 @@ export function generateHtml(breakdown: TaskBreakdown): string {
   <title>${escapeHtml(breakdown.project)} - Task Breakdown</title>
   <style>
     :root {
-      --bg: #0d1117;
-      --surface: #161b22;
-      --border: #30363d;
-      --text: #e6edf3;
-      --text-muted: #8b949e;
-      --accent: #58a6ff;
-      --milestone-bg: #1f2937;
-      --task-bg: #21262d;
-      --subtask-bg: #2d333b;
+      --bg: #1a1a1a;
+      --surface: #242424;
+      --surface-hover: #2a2a2a;
+      --border: #333;
+      --text: #e0e0e0;
+      --text-muted: #888;
+      --text-dim: #666;
+      --accent: #4a9eff;
+      --checkbox-border: #555;
     }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
+
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.5;
-      padding: 2rem;
-      max-width: 900px;
-      margin: 0 auto;
+      font-size: 14px;
     }
+
+    .container {
+      max-width: 800px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+
     .header {
-      margin-bottom: 2rem;
-      padding-bottom: 1.5rem;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
       border-bottom: 1px solid var(--border);
     }
-    .feature-title {
-      font-size: 1.75rem;
+
+    .project-title {
+      font-size: 20px;
       font-weight: 600;
-      margin-bottom: 0.5rem;
+      margin-bottom: 8px;
     }
+
     .summary {
       color: var(--text-muted);
-      font-size: 1rem;
+      font-size: 13px;
     }
-    .milestone {
+
+    .stats {
+      display: flex;
+      gap: 16px;
+      margin-top: 12px;
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+
+    .controls {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .control-btn {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      margin-bottom: 1.5rem;
-      overflow: hidden;
+      color: var(--text-muted);
+      padding: 6px 12px;
+      border-radius: 4px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s;
     }
-    .milestone-header {
+
+    .control-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    /* Milestone styles */
+    .milestone {
+      margin-bottom: 2px;
+    }
+
+    .milestone-row {
       display: flex;
-      align-items: flex-start;
-      gap: 1rem;
-      padding: 1rem 1.25rem;
-      background: var(--milestone-bg);
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      background: var(--surface);
       cursor: pointer;
       user-select: none;
+      border-radius: 4px;
+      transition: background 0.15s;
     }
-    .milestone-header:hover { background: #252f3d; }
+
+    .milestone-row:hover {
+      background: var(--surface-hover);
+    }
+
+    .milestone-name {
+      font-weight: 500;
+      flex: 1;
+    }
+
+    .milestone-content {
+      padding-left: 20px;
+      overflow: hidden;
+      transition: max-height 0.2s;
+    }
+
+    .milestone.collapsed .milestone-content {
+      display: none;
+    }
+
+    .milestone-desc {
+      color: var(--text-muted);
+      font-size: 12px;
+      padding: 8px 12px 8px 28px;
+    }
+
+    /* Task styles */
+    .tasks {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .task {
+      margin-bottom: 1px;
+    }
+
+    .task-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      cursor: pointer;
+      user-select: none;
+      border-radius: 4px;
+      transition: background 0.15s;
+    }
+
+    .task-row:hover {
+      background: var(--surface-hover);
+    }
+
+    .task-name {
+      flex: 1;
+    }
+
+    .task-content {
+      padding-left: 28px;
+      overflow: hidden;
+    }
+
+    .task.collapsed .task-content {
+      display: none;
+    }
+
+    .task-desc {
+      color: var(--text-muted);
+      font-size: 12px;
+      padding: 4px 12px 12px 28px;
+      line-height: 1.6;
+    }
+
+    .subtask {
+      margin-left: 20px;
+    }
+
+    /* Chevron */
     .chevron {
-      width: 1.25rem;
-      height: 1.25rem;
-      transition: transform 0.2s;
-      flex-shrink: 0;
-      margin-top: 0.125rem;
-    }
-    .collapsed .chevron { transform: rotate(-90deg); }
-    .milestone-index {
-      background: var(--accent);
-      color: var(--bg);
-      font-weight: 600;
-      font-size: 0.875rem;
-      width: 1.75rem;
-      height: 1.75rem;
-      border-radius: 50%;
+      width: 16px;
+      height: 16px;
       display: flex;
       align-items: center;
       justify-content: center;
+      color: var(--text-dim);
+      font-size: 14px;
+      transition: transform 0.15s;
       flex-shrink: 0;
     }
-    .milestone-title {
-      font-size: 1.125rem;
-      font-weight: 600;
+
+    .milestone.expanded > .milestone-row .chevron,
+    .task.expanded > .task-row .chevron {
+      transform: rotate(90deg);
     }
-    .milestone-desc {
-      color: var(--text-muted);
-      font-size: 0.875rem;
-      margin-top: 0.25rem;
+
+    .milestone.collapsed > .milestone-row .chevron,
+    .task.collapsed > .task-row .chevron {
+      transform: rotate(0deg);
     }
-    .milestone-content {
-      border-top: 1px solid var(--border);
-    }
-    .collapsed .milestone-content { display: none; }
-    .tasks {
-      padding: 0.75rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.5rem;
-    }
-    .task {
-      background: var(--task-bg);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      overflow: hidden;
-    }
-    .task-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 1rem;
-      padding: 0.875rem 1rem;
-      cursor: pointer;
-      user-select: none;
-    }
-    .task-header:hover { background: #282e36; }
-    .task-left { display: flex; align-items: flex-start; gap: 0.5rem; }
-    .task-chevron {
-      width: 1rem;
-      height: 1rem;
-      transition: transform 0.2s;
+
+    /* Checkbox */
+    .checkbox {
+      width: 16px;
+      height: 16px;
+      border: 1.5px solid var(--checkbox-border);
+      border-radius: 50%;
       flex-shrink: 0;
-      margin-top: 0.125rem;
-      opacity: 0.6;
+      transition: all 0.15s;
     }
-    .task.collapsed .task-chevron { transform: rotate(-90deg); }
-    .task-title { font-weight: 500; }
-    .task-body {
-      padding: 0 1rem 0.875rem 2.25rem;
+
+    .checkbox:hover {
+      border-color: var(--accent);
     }
-    .task.collapsed .task-body { display: none; }
-    .task-desc {
-      color: var(--text-muted);
-      font-size: 0.875rem;
+
+    .checkbox.checked {
+      background: var(--accent);
+      border-color: var(--accent);
     }
-    .expand-controls {
+
+    .checkbox.checked::after {
+      content: '✓';
+      color: white;
+      font-size: 10px;
       display: flex;
-      gap: 0.5rem;
-      margin-bottom: 1rem;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
     }
-    .expand-btn {
-      background: var(--surface);
-      border: 1px solid var(--border);
+
+    /* Non-functional / disabled markers */
+    .task-name:has-text("(non-functional)"),
+    .task-name:has-text("(disabled)") {
       color: var(--text-muted);
-      padding: 0.375rem 0.75rem;
-      border-radius: 4px;
-      font-size: 0.8125rem;
-      cursor: pointer;
     }
-    .expand-btn:hover { background: var(--task-bg); color: var(--text); }
   </style>
 </head>
 <body>
-  <div class="header">
-    <h1 class="feature-title">${escapeHtml(breakdown.project)}</h1>
-    ${breakdown.summary ? `<p class="summary">${escapeHtml(breakdown.summary)}</p>` : ""}
+  <div class="container">
+    <div class="header">
+      <h1 class="project-title">${escapeHtml(breakdown.project)}</h1>
+      ${breakdown.summary ? `<p class="summary">${escapeHtml(breakdown.summary)}</p>` : ""}
+      <div class="stats">
+        <span>${breakdown.milestones.length} milestones</span>
+        <span>${totalTasks} tasks</span>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button class="control-btn" onclick="expandAll()">Expand All</button>
+      <button class="control-btn" onclick="collapseAll()">Collapse All</button>
+    </div>
+
+    <div class="milestones">
+      ${milestonesHtml}
+    </div>
   </div>
-  <div class="expand-controls">
-    <button class="expand-btn" onclick="expandAll()">Expand All</button>
-    <button class="expand-btn" onclick="collapseAll()">Collapse All</button>
-  </div>
-  <div class="milestones">
-    ${milestonesHtml}
-  </div>
+
   <script>
-    function toggle(el) {
-      el.closest('.milestone, .task').classList.toggle('collapsed');
+    // Initialize all as expanded
+    document.querySelectorAll('.milestone, .task').forEach(el => {
+      el.classList.add('expanded');
+    });
+
+    function toggleMilestone(row) {
+      const milestone = row.closest('.milestone');
+      milestone.classList.toggle('expanded');
+      milestone.classList.toggle('collapsed');
     }
+
+    function toggleTask(row) {
+      const task = row.closest('.task');
+      task.classList.toggle('expanded');
+      task.classList.toggle('collapsed');
+    }
+
+    function toggleCheckbox(e) {
+      e.stopPropagation();
+      e.target.classList.toggle('checked');
+    }
+
+    // Add click handlers to checkboxes
+    document.querySelectorAll('.checkbox').forEach(cb => {
+      cb.addEventListener('click', toggleCheckbox);
+    });
+
     function expandAll() {
-      document.querySelectorAll('.collapsed').forEach(el => el.classList.remove('collapsed'));
+      document.querySelectorAll('.milestone, .task').forEach(el => {
+        el.classList.remove('collapsed');
+        el.classList.add('expanded');
+      });
     }
+
     function collapseAll() {
-      document.querySelectorAll('.milestone, .task').forEach(el => el.classList.add('collapsed'));
+      document.querySelectorAll('.milestone, .task').forEach(el => {
+        el.classList.add('collapsed');
+        el.classList.remove('expanded');
+      });
     }
   </script>
 </body>

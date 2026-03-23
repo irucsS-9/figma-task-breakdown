@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(output/*)",
+      "Write(output/*)",
+      "Read(prompts/*)",
+      "mcp__figma__get_design_context",
+      "mcp__figma__get_metadata",
+      "mcp__figma__get_screenshot"
+    ]
+  }
+}

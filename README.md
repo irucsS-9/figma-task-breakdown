@@ -1,192 +1,218 @@
 # Figma → Task Breakdown
 
-Extracts Figma design data and uses Claude agents to produce structured task breakdowns for development and QA.
+A CLI tool that extracts Figma design data and uses a multi-agent Claude Code pipeline to produce structured, dev/QA-friendly task breakdowns.
+
+Give it a Figma URL, get back a validated task breakdown with an interactive HTML viewer.
+
+## Prerequisites
+
+- [Node.js](https://nodejs.org/) (v18+)
+- [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) (`npm install -g @anthropic-ai/claude-code`)
+- A Figma account with a [Personal Access Token](https://www.figma.com/developers/api#access-tokens)
+- The [Figma MCP server](https://github.com/anthropics/claude-figma-mcp) configured in Claude Code
 
 ## Setup
 
 ```bash
+git clone <repo-url>
+cd figma-task-breakdown
 npm install
 cp .env.example .env
-# Add your Figma token to .env
+# Add your Figma Personal Access Token to .env
 ```
-
-**Requires:** Claude Code CLI (`npm install -g @anthropic-ai/claude-code`)
 
 ## Usage
 
-### One Command (Recommended)
+### Running the Pipeline
 
-Run the full pipeline with a single command:
-
-```
-/breakdown https://www.figma.com/design/abc123/MyDesign?node-id=1-2
-```
-
-This will:
-1. Extract Figma data
-2. Run parallel structure + interaction analysis
-3. Create task breakdown
-4. Validate against taxonomy
-5. Generate and open the visual UI
-6. Prompt for feedback to improve future runs
-
-### Feedback Loop
-
-After viewing the breakdown, provide feedback to improve and regenerate:
+Open Claude Code in the project directory, then run:
 
 ```
-/feedback Tasks are too granular - combine table row tasks into one
+/breakdown https://www.figma.com/design/abc123/MyDesign?node-id=123-456
 ```
 
-The Feedback Analyst will:
-1. Analyze what went wrong (trace root cause)
-2. Update the relevant agent prompts and/or taxonomy rules
-3. **Re-run affected agents** to fix the current breakdown
-4. Regenerate and open the updated `breakdown.html`
+> **Getting the URL:** In Figma, right-click the frame or section you want to break down → **Copy link**. The URL must include a `node-id` parameter.
 
-This means your feedback immediately updates the current breakdown, not just future runs.
+This runs the full pipeline:
 
-### Manual Steps
+1. Cleans previous output files
+2. Fetches design data from Figma via MCP
+3. Chunks and cleans the raw data
+4. Runs structure + interaction analysis in parallel
+5. Creates a task breakdown following taxonomy rules
+6. Validates against the taxonomy
+7. Archives results to `runs/YYYYMMDD-HHMMSS/`
+8. Generates an interactive HTML breakdown and opens it in your browser
+9. Prompts you for feedback
 
-**Step 1: Extract Figma Data**
+### Giving Feedback
 
-```
-/extract https://www.figma.com/design/abc123/MyDesign?node-id=1-2
-```
-
-Or use the CLI:
-```bash
-npm run dev
-```
-
-**Step 2: Run Analysis Pipeline**
+After viewing the breakdown, you can improve it immediately:
 
 ```
-/analyze
+# When prompted after /breakdown
+📝 Any feedback? > Tasks for table rows should be consolidated
+
+# Or standalone at any time
+/feedback Tasks are too granular - combine repeated elements
 ```
 
-**Step 3: Generate UI**
+The Feedback Analyst traces the root cause, updates the relevant agent prompts or taxonomy rules, **re-runs the affected pipeline stages**, and regenerates the HTML. Your feedback improves both the current result and all future runs.
 
-```bash
-npx tsx src/generate-ui.ts
-```
-
-### Direct Agent Invocation
+### Other Commands
 
 ```
-@structure-analyst analyze output/extracted.json
-@interaction-analyst analyze output/extracted.json
-@planner create breakdown from the analysis
-@validator validate the breakdown
+/extract <figma-url>   # Extract Figma data only (no analysis)
+/analyze               # Run analysis on existing extracted.json
+/feedback <text>       # Process feedback on the current breakdown
 ```
 
-## Agent Pipeline
+## How It Works
 
-The pipeline uses 5 specialized Claude agents:
+The pipeline spawns specialized Claude subagents via slash commands defined in `.claude/commands/`:
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│  Phase 0: Extraction                                        │
-│  ┌─────────────────────┐                                   │
-│  │  Figma Extractor    │  Uses MCP mcp__figma tools        │
-│  │  (sonnet)            │  → extracted.json                 │
-│  └─────────────────────┘                                   │
-│                    ↓                                        │
-│  Phase 1: Parallel Analysis                                 │
-│  ┌─────────────────────┐  ┌─────────────────────┐          │
-│  │  Structure Analyst  │  │  Interaction Analyst │          │
-│  │  (sonnet)            │  │  (sonnet)             │          │
-│  │  → structure.json   │  │  → interactions.json │          │
-│  └─────────────────────┘  └─────────────────────┘          │
-│                    ↓                                        │
-│  Phase 2: Planner (sonnet)                                  │
-│  → Merges analysis, applies taxonomy rules                  │
-│  → breakdown.json                                           │
-│                    ↓                                        │
-│  Phase 3: Validation                                        │
-│  ┌─────────────────────┐                                   │
-│  │  Validator          │  Checks taxonomy compliance        │
-│  │  (sonnet)            │  → validated breakdown.json        │
-│  └─────────────────────┘                                   │
-└─────────────────────────────────────────────────────────────┘
+Figma URL
+    ↓
+┌──────────────┐
+│  Chunker     │  Cleans/filters raw Figma JSON
+│  → extracted │
+└──────┬───────┘
+       ↓
+┌──────────────┐  ┌────────────────────┐
+│  Structure   │  │  Interaction       │  ← run in parallel
+│  Analyst     │  │  Analyst           │
+│  → structure │  │  → interactions    │
+└──────┬───────┘  └────────┬───────────┘
+       └────────┬──────────┘
+                ↓
+       ┌──────────────┐
+       │  Planner     │  Merges analysis + taxonomy rules
+       │  → breakdown │
+       └──────┬───────┘
+              ↓
+       ┌──────────────┐
+       │  Validator   │  Checks taxonomy compliance
+       │  → validated │
+       └──────┬───────┘
+              ↓
+       HTML + Archive
 ```
 
-**Agents:**
+### Agents
 
-| Agent | Model | Purpose |
-|-------|-------|---------|
-| Chunker | sonnet | Cleans and structures raw Figma data |
-| Structure Analyst | sonnet | Identifies layout sections, shared elements, screen states |
-| Interaction Analyst | sonnet | Identifies UI components, interactions, repeated patterns |
-| Planner | sonnet | Merges analysis, creates task breakdown following taxonomy |
-| Validator | sonnet | Validates breakdown against taxonomy rules |
-| Feedback Analyst | sonnet | Processes user feedback, updates prompts and rules |
+| Agent | What It Does |
+|-------|-------------|
+| **Chunker** | Filters raw Figma data — keeps semantic nodes (FRAME, TEXT, COMPONENT), drops visual-only ones (VECTOR, RECTANGLE). Limits nesting depth, collapses repeated siblings. |
+| **Structure Analyst** | Identifies layout sections, shared elements across frames, screen states, modals/drawers, and groups frames into logical screens. |
+| **Interaction Analyst** | Identifies interactive components (buttons, inputs, dropdowns), user interactions, data elements, and repeated patterns (table rows, cards). |
+| **Planner** | Merges both analyses and creates a task breakdown. Tasks use plain language, reference visible UI labels, consolidate repeated patterns, and are readable by both devs and QA. |
+| **Validator** | Checks the breakdown against taxonomy rules. Fixes violations (jargon, missing labels, unconsolidated patterns) and adds validation metadata. |
+| **Feedback Analyst** | Traces user feedback to the root cause, makes surgical updates to prompts/rules, and re-runs affected pipeline stages. |
 
-**Skills:**
-
-| Skill | Purpose |
-|-------|---------|
-| taxonomy-rules | Task breakdown rules for dev/QA-friendly output |
-| figma-extraction | Rules for cleaning and filtering Figma data |
-
-**Benefits:**
-- Parallel execution (analysts run concurrently)
-- Model selection per agent (sonnet for fast analysis, sonnet for planning)
-- Reusable agent definitions in `.claude/agents/`
-- Shared knowledge via skills in `.claude/skills/`
-- Declarative tool permissions per agent
+Agent definitions live in `.claude/agents/`. Taxonomy rules are in `prompts/system.md`.
 
 ## Project Structure
 
 ```
-src/
-├── index.ts           — CLI entry point (Figma extraction)
-├── figma.ts           — Figma API client
-├── extractor.ts       — Cleans raw Figma JSON
-├── ui.ts              — HTML UI generator
-└── types.ts           — Shared TypeScript types
-
 .claude/
-├── agents/
-│   ├── chunker.md              — Raw Figma data cleaning agent
-│   ├── structure-analyst.md    — Layout analysis agent
-│   ├── interaction-analyst.md  — Component analysis agent
-│   ├── planner.md              — Task breakdown agent
-│   ├── validator.md            — Validation agent
-│   └── feedback-analyst.md     — Feedback processing agent
-├── skills/
-│   ├── taxonomy-rules/
-│   │   └── SKILL.md            — Task taxonomy rules
-│   └── figma-extraction/
-│       └── SKILL.md            — Figma data cleaning rules
 ├── commands/
-│   ├── breakdown.md            — Full pipeline command (includes feedback)
-│   ├── extract.md              — Figma extraction command
-│   ├── analyze.md              — Analysis pipeline command
-│   └── feedback.md             — Standalone feedback processing
-└── settings.json               — Agent permissions
+│   ├── breakdown.md            # Full pipeline (the main entry point)
+│   ├── extract.md              # Figma extraction only
+│   ├── analyze.md              # Analysis pipeline
+│   └── feedback.md             # Standalone feedback processing
+├── agents/
+│   ├── chunker.md              # Data cleaning agent prompt
+│   ├── structure-analyst.md    # Layout analysis agent prompt
+│   ├── interaction-analyst.md  # Component/interaction agent prompt
+│   ├── planner.md              # Task breakdown agent prompt
+│   ├── validator.md            # Validation agent prompt
+│   └── feedback-analyst.md     # Feedback processing agent prompt
+├── skills/
+│   ├── taxonomy-rules/SKILL.md # Task taxonomy rules
+│   └── figma-extraction/SKILL.md # Figma data cleaning rules
+└── settings.json               # Tool permissions
 
 prompts/
-└── system.md          — Task taxonomy rules
+└── system.md                   # Task taxonomy rules (referenced by agents)
 
-output/
-├── extracted.json     — Cleaned Figma data
-├── structure.json     — Structure analysis
-├── interactions.json  — Interaction analysis
-├── breakdown.json     — Final task breakdown
-└── breakdown.html     — Visual task breakdown UI
+output/                         # Pipeline outputs (gitignored)
+├── raw-figma.json              # Raw Figma API response
+├── extracted.json              # Cleaned/chunked data
+├── structure.json              # Structure analysis
+├── interactions.json           # Interaction analysis
+├── breakdown.json              # Final validated breakdown
+└── breakdown.html              # Interactive HTML viewer
+
+runs/                           # Archived results (gitignored)
+└── YYYYMMDD-HHMMSS/            # Timestamped copies of each run
 ```
+
+### `src/` — TypeScript Source (Legacy)
+
+The `src/` directory contains the original TypeScript implementation that predates the Claude Code agent pipeline. **The agent pipeline (`/breakdown`) is now the primary way to use this tool** — it produces better results and supports feedback-driven iteration.
+
+| File | Status | Description |
+|------|--------|-------------|
+| `src/ui.ts` | **Active** | HTML generation library — used by `generate-ui.ts` and the pipeline |
+| `src/generate-ui.ts` | **Active** | Standalone script to regenerate HTML from `breakdown.json` |
+| `src/types.ts` | **Active** | Shared TypeScript types (`TaskBreakdown`, `Milestone`, `Task`, Figma types) |
+| `src/figma.ts` | Legacy | Figma REST API client (the pipeline uses Figma MCP instead) |
+| `src/extractor.ts` | Legacy | JSON cleaning/filtering (replaced by the Chunker agent) |
+| `src/index.ts` | Legacy | Interactive CLI entry point with `inquirer` prompts |
+| `src/agents/index.ts` | Legacy | Pipeline orchestrator that spawns Claude CLI subprocesses |
+| `src/agents/executor.ts` | Legacy | Claude CLI wrapper (`claude -p` with stdin) |
+| `src/agents/prompts.ts` | Legacy | Loads taxonomy rules for the legacy pipeline |
+| `src/agents/schema.ts` | Legacy | JSON schema validation for breakdown output |
+| `src/agents/types.ts` | Legacy | Agent-specific type definitions |
+
+The legacy CLI (`npm run dev`) still works as a fallback but is no longer maintained. It uses the Figma REST API directly and spawns Claude as a subprocess, whereas the agent pipeline uses Figma MCP and Claude Code's native Task tool for better reliability.
 
 ## Environment Variables
 
-| Variable | Description |
-|----------|-------------|
-| `FIGMA_API_TOKEN` | Personal access token from Figma settings |
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `FIGMA_API_TOKEN` | Only for legacy CLI | Personal access token from Figma settings |
 
-## Agent Invocation
+> The agent pipeline uses the Figma MCP server for authentication, so the token is only needed if you use `npm run dev`.
 
-Agents can be invoked in three ways:
+## Output Format
 
-1. **Via slash commands**: `/extract`, `/analyze`
-2. **Via @-mentions**: `@structure-analyst analyze the data`
-3. **Via Task tool**: Claude auto-delegates based on agent descriptions
+The pipeline produces a `breakdown.json` with this structure:
+
+```json
+{
+  "project": "Feature Name",
+  "summary": "One-line description",
+  "milestones": [
+    {
+      "name": "Header Navigation",
+      "description": "Top navigation bar with search and user menu",
+      "tasks": [
+        {
+          "name": "Search input with placeholder text",
+          "description": "Text input showing 'Search...' placeholder. Typing filters results in real-time. Clear button appears when text is entered."
+        }
+      ]
+    }
+  ],
+  "_validation": {
+    "passed": true,
+    "checksRun": 8,
+    "issuesFound": 0,
+    "issuesFixed": 0
+  }
+}
+```
+
+Tasks follow these rules (defined in `prompts/system.md`):
+- Plain language — no technical jargon (no "API", "state management", "Redux")
+- Reference visible UI labels from the design
+- Group by UI area into milestones
+- Consolidate repeated patterns ("Table rows (x7)" not 7 separate tasks)
+- Mark non-functional elements with `(non-functional)`
+- Readable by both developers and QA testers
+
+## License
+
+MIT

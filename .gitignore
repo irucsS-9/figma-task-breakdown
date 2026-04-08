@@ -4,3 +4,5 @@ dist/
 output/
 runs/
 *.js.map
+.claude/settings.local.json
+FIGMA_ORGANIZATION_GUIDE.md
